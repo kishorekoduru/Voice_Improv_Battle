@@ -2,7 +2,15 @@
 
 This is a LiveKit Agents project. LiveKit Agents is a Python SDK for building voice AI agents. This project is intended to be used with LiveKit Cloud. See @README.md for more about the rest of the LiveKit ecosystem.
 
-The following is a guide for working with this project.
+## Project: Voice Improv Battle (Day 10)
+
+This project implements a **Voice Improv Battle Host**. The agent acts as a game show host, guiding the user through improv scenarios and providing witty feedback.
+
+### Features
+- **Improv Host Persona**: High-energy, witty, and reactive.
+- **Scenario Generation**: Presents random improv scenarios to the player.
+- **Feedback**: Listens to the player's performance and provides specific feedback.
+- **Game Loop**: Intro -> 3 Rounds -> Outro.
 
 ## Project structure
 

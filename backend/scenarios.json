@@ -1,0 +1,22 @@
+[
+  {
+    "scenario": "You are a time-travelling tour guide explaining modern smartphones to someone from the 1800s.",
+    "role": "Time Traveller"
+  },
+  {
+    "scenario": "You are a restaurant waiter who must calmly tell a customer that their order has escaped the kitchen.",
+    "role": "Waiter"
+  },
+  {
+    "scenario": "You are a customer trying to return an obviously cursed object to a very skeptical shop owner.",
+    "role": "Customer"
+  },
+  {
+    "scenario": "You are a superhero whose only power is turning things into broccoli, trying to stop a bank robbery.",
+    "role": "Broccoli Man"
+  },
+  {
+    "scenario": "You are a cat trying to convince your human that the empty food bowl is a dire emergency.",
+    "role": "Cat"
+  }
+]

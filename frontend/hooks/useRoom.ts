@@ -7,6 +7,7 @@ export function useRoom(appConfig: AppConfig) {
   const aborted = useRef(false);
   const room = useMemo(() => new Room(), []);
   const [isSessionActive, setIsSessionActive] = useState(false);
+  const participantNameRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     function onDisconnected() {
@@ -54,9 +55,10 @@ export function useRoom(appConfig: AppConfig) {
             body: JSON.stringify({
               room_config: appConfig.agentName
                 ? {
-                    agents: [{ agent_name: appConfig.agentName }],
-                  }
+                  agents: [{ agent_name: appConfig.agentName }],
+                }
                 : undefined,
+              participantName: participantNameRef.current,
             }),
           });
           return await res.json();
@@ -68,8 +70,11 @@ export function useRoom(appConfig: AppConfig) {
     [appConfig]
   );
 
-  const startSession = useCallback(() => {
+  const startSession = useCallback((name?: string) => {
     setIsSessionActive(true);
+    if (name) {
+      participantNameRef.current = name;
+    }
 
     if (room.state === 'disconnected') {
       const { isPreConnectBufferEnabled } = appConfig;

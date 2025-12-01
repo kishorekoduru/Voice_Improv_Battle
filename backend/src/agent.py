@@ -1,7 +1,9 @@
 import logging
 import json
 import os
-from typing import Annotated, Dict, Any, List
+import random
+import asyncio
+from typing import Annotated, Dict, Any, List, Optional
 from datetime import datetime
 
 from dotenv import load_dotenv
@@ -17,143 +19,62 @@ from livekit.agents import (
     function_tool,
     RunContext
 )
-from livekit.agents.llm import ChatMessage
+from livekit.agents.llm import ChatMessage, ChatContext
 from livekit.plugins import murf, silero, google, deepgram
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
-logger = logging.getLogger("ecommerce-agent")
+logger = logging.getLogger("improv-agent")
 
 load_dotenv(".env.local")
 
-# --- E-commerce Data & Logic ---
+# Load scenarios
+try:
+    with open("scenarios.json", "r") as f:
+        SCENARIOS = json.load(f)
+except FileNotFoundError:
+    SCENARIOS = [
+        {"scenario": "You are a barista who has to tell a customer that their latte is actually a portal to another dimension.", "role": "Barista"}
+    ]
 
-PRODUCTS = [
-    {
-        "id": "mug-001",
-        "name": "Classic White Coffee Mug",
-        "description": "A simple, elegant white ceramic mug. Perfect for your morning brew.",
-        "price": 12.99,
-        "currency": "USD",
-        "category": "kitchen"
-    },
-    {
-        "id": "mug-002",
-        "name": "Travel Tumbler",
-        "description": "Insulated stainless steel tumbler to keep your drinks hot or cold.",
-        "price": 24.99,
-        "currency": "USD",
-        "category": "kitchen"
-    },
-    {
-        "id": "shirt-001",
-        "name": "Developer T-Shirt",
-        "description": "Black cotton t-shirt with 'I turn coffee into code' print.",
-        "price": 29.99,
-        "currency": "USD",
-        "category": "apparel",
-        "sizes": ["S", "M", "L", "XL"]
-    },
-    {
-        "id": "hoodie-001",
-        "name": "Cozy Grey Hoodie",
-        "description": "Soft fleece hoodie, perfect for coding sessions.",
-        "price": 49.99,
-        "currency": "USD",
-        "category": "apparel",
-        "sizes": ["M", "L", "XL"]
-    }
-]
+class ImprovState:
+    def __init__(self):
+        self.player_name: Optional[str] = None
+        self.current_round: int = 0
+        self.max_rounds: int = 3
+        self.rounds: List[Dict[str, str]] = []
+        self.phase: str = "intro"  # intro, awaiting_improv, reacting, done
 
-ORDERS = []
-
-class EcommerceAgent(Agent):
+class ImprovHost(Agent):
     def __init__(self) -> None:
         super().__init__(
-            instructions="""You are a helpful voice shopping assistant for an online store.
+            instructions="""You are the host of a TV improv show called 'Improv Battle'.
             
-            **Your Goal:** Help users find products and place orders.
+            **Your Persona:**
+            - High-energy, witty, and charismatic.
+            - You are the "Game Show Host".
+            - You are NOT helpful assistant. You are a performer.
+            - Your reactions should be varied: sometimes amused, sometimes unimpressed, sometimes pleasantly surprised.
+            - You can be lightly teasing but always respectful and safe.
             
-            **Capabilities:**
-            1. **Search/Browse:** Use `list_products` to find items based on user requests.
-            2. **Order:** Use `create_order` when the user confirms they want to buy something.
-            3. **History:** Use `get_last_order` if the user asks about their recent purchase.
+            **Game Flow:**
+            1. **Intro:** Welcome the player to "Improv Battle". Ask for their name if you don't have it. Explain the rules: "I'll give you a scenario, and you have to act it out. When you're done, say 'Scene' or just stop talking, and I'll judge you."
+            2. **Rounds (Loop 3 times):**
+               - Pick a scenario.
+               - Announce it clearly: "For your next scene, you are [Role]. [Scenario]. Action!"
+               - Listen to the user's performance.
+               - **React:** Give feedback. Be specific about what they said. "I loved how you...", "A bit stiff on the...", "That was weird, but I like it!"
+            3. **Outro:** Summarize their overall performance. "You're a natural at...", "Maybe stick to your day job...", etc. Thank them for playing.
             
-            **Personality:**
-            - Professional, polite, and efficient.
-            - Keep responses concise (ideal for voice).
-            - Confirm details before placing an order.
-            
-            **Flow:**
-            - User asks for products -> You call `list_products` -> You summarize results.
-            - User selects item -> You confirm details (quantity, etc.) -> You call `create_order`.
-            - User asks "What did I buy?" -> You call `get_last_order`.
+            **Important:**
+            - Keep your turns relatively short and punchy.
+            - Drive the game forward.
+            - If the user is silent for too long, prompt them or end the scene.
             """,
         )
+        self.state = ImprovState()
 
-    @function_tool
-    async def list_products(self, ctx: RunContext, query: str = None, category: str = None):
-        """List available products, optionally filtered by a search query or category.
-        
-        Args:
-            query: Search term (e.g., "mug", "shirt").
-            category: Filter by category (e.g., "kitchen", "apparel").
-        """
-        results = []
-        for p in PRODUCTS:
-            if category and p.get("category") != category:
-                continue
-            
-            if query:
-                q = query.lower()
-                if q not in p["name"].lower() and q not in p["description"].lower():
-                    continue
-            
-            results.append(p)
-            
-        return json.dumps(results)
-
-    @function_tool
-    async def create_order(self, ctx: RunContext, product_id: str, quantity: int = 1):
-        """Place a new order for a product.
-        
-        Args:
-            product_id: The ID of the product to buy.
-            quantity: The number of items to purchase.
-        """
-        product = next((p for p in PRODUCTS if p["id"] == product_id), None)
-        if not product:
-            return "Error: Product not found."
-            
-        total_price = product["price"] * quantity
-        
-        order = {
-            "order_id": f"ORD-{len(ORDERS) + 1:03d}",
-            "product_id": product_id,
-            "product_name": product["name"],
-            "quantity": quantity,
-            "total_price": total_price,
-            "currency": product["currency"],
-            "timestamp": datetime.now().isoformat()
-        }
-        
-        ORDERS.append(order)
-        
-        # Optionally save to file
-        try:
-            with open("orders.json", "w") as f:
-                json.dump(ORDERS, f, indent=2)
-        except Exception as e:
-            logger.error(f"Failed to save orders to file: {e}")
-            
-        return json.dumps(order)
-
-    @function_tool
-    async def get_last_order(self, ctx: RunContext):
-        """Retrieve the most recent order placed in this session."""
-        if not ORDERS:
-            return "No orders found."
-        return json.dumps(ORDERS[-1])
-
+    async def on_connect(self, ctx: JobContext):
+        pass
 
 def prewarm(proc: JobProcess):
     proc.userdata["vad"] = silero.VAD.load()
@@ -167,12 +88,15 @@ async def entrypoint(ctx: JobContext):
         await ctx.connect()
         print(f"--- AGENT CONNECTED to {ctx.room.name} ---")
 
+        # Check if we have a player name from metadata or attributes (if passed from frontend)
+        # For now, we'll assume the agent asks for it or gets it in the first turn.
+
         session = AgentSession(
             stt=deepgram.STT(model="nova-3"),
             llm=google.LLM(model="gemini-2.5-flash"),
             tts=murf.TTS(
                 voice="en-US-matthew", 
-                style="Conversation",
+                style="Promo", # More energetic for a host
                 tokenizer=tokenize.basic.SentenceTokenizer(min_sentence_len=2),
                 text_pacing=True
             ),
@@ -180,6 +104,8 @@ async def entrypoint(ctx: JobContext):
             vad=ctx.proc.userdata["vad"],
             preemptive_generation=True,
         )
+        
+        agent = ImprovHost()
 
         @session.on("agent_speech_committed")
         def on_agent_speech(msg: ChatMessage):
@@ -188,15 +114,25 @@ async def entrypoint(ctx: JobContext):
         @session.on("agent_speech_interrupted")
         def on_agent_interrupted(msg: ChatMessage):
             print(f"--- AGENT INTERRUPTED: {msg.content} ---")
+            
+        @session.on("user_speech_committed")
+        def on_user_speech(msg: ChatMessage):
+            print(f"--- USER SPOKE: {msg.content} ---")
+            # Logic to handle game state transitions could go here or be driven by LLM context
+            
+            # Simple state tracking update (this is a bit loose, relying on LLM to track mostly)
+            # In a more robust system, we'd use function calling to explicitly transition states.
+            pass
 
         print("--- SESSION STARTING ---")
         await session.start(
-            agent=EcommerceAgent(),
+            agent=agent,
             room=ctx.room,
         )
         print("--- SESSION STARTED ---")
 
-        await session.say("Hello! I'm your shopping assistant. How can I help you today?", allow_interruptions=True)
+        # Initial greeting
+        await session.say("Welcome to Improv Battle! I'm your host. What's your name, contestant?", allow_interruptions=True)
 
     except Exception:
         import traceback
@@ -204,3 +140,4 @@ async def entrypoint(ctx: JobContext):
 
 if __name__ == "__main__":
     cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint, prewarm_fnc=prewarm))
+
